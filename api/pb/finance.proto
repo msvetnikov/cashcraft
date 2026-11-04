@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package cashcraft.v1;
+option go_package = "cashcraft/api/pb;pb";
+
+service AuthService {
+  rpc Register(Credentials) returns (Token);
+  rpc Login(Credentials) returns (Token);
+}
+
+service LedgerService {
+  rpc CreateTransaction(TransactionInput) returns (Transaction);
+  rpc GetTransaction(ResourceID) returns (Transaction);
+  rpc ListTransactions(User) returns (Transactions);
+  rpc UpdateTransaction(TransactionInput) returns (Transaction);
+  rpc DeleteTransaction(ResourceID) returns (Empty);
+  rpc SetBudget(BudgetInput) returns (Budget);
+  rpc GetBudget(CategoryID) returns (Budget);
+  rpc ListBudgets(User) returns (Budgets);
+  rpc DeleteBudget(CategoryID) returns (Empty);
+  rpc GetReportSummary(Period) returns (Summary);
+  rpc ImportCSV(ImportCSVRequest) returns (ImportCSVResult);
+  rpc ExportCSV(User) returns (CSVFile);
+}
+
+message Empty {}
+message Credentials {
+  string email = 1;
+  string password = 2;
+}
+message Token { string access_token = 1; }
+message User { string user_id = 1; }
+message ResourceID {
+  string user_id = 1;
+  int64 id = 2;
+}
+message CategoryID {
+  string user_id = 1;
+  string category = 2;
+}
+message TransactionInput {
+  string user_id = 1;
+  int64 id = 2;
+  int64 amount_cents = 3;
+  string category = 4;
+  string description = 5;
+  string date = 6;
+}
+message Transaction {
+  int64 id = 1;
+  int64 amount_cents = 2;
+  string category = 3;
+  string description = 4;
+  string date = 5;
+}
+message Transactions { repeated Transaction items = 1; }
+message BudgetInput {
+  string user_id = 1;
+  string category = 2;
+  int64 limit_cents = 3;
+}
+message Budget {
+  string category = 1;
+  int64 limit_cents = 2;
+}
+message Budgets { repeated Budget items = 1; }
+message Period {
+  string user_id = 1;
+  string from = 2;
+  string to = 3;
+}
+message CategorySummary {
+  string category = 1;
+  int64 spent_cents = 2;
+  int64 limit_cents = 3;
+  double budget_percent = 4;
+}
+message Summary {
+  int64 total_cents = 1;
+  repeated CategorySummary categories = 2;
+}
+
+message ImportCSVRequest {
+  string user_id = 1;
+  bytes content = 2;
+}
+message CSVFile { bytes content = 1; }
+message CSVRowError {
+  int32 row = 1;
+  string message = 2;
+}
+message ImportCSVResult {
+  int32 imported = 1;
+  repeated CSVRowError errors = 2;
+  bool interrupted = 3;
+}
