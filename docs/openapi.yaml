@@ -1,0 +1,333 @@
+openapi: 3.0.3
+info:
+  title: CashCraft
+  version: 1.0.0
+  description: |
+    Учёт личных трат. Суммы передаются целым числом копеек. Бюджет действует на все даты пользователя.
+    Процент в отчёте — доля лимита, потраченная в выбранном периоде. При отсутствии лимита оба поля равны нулю.
+    CSV имеет кодировку UTF-8 и заголовок date,category,amount_cents,description. Размер файла до 2 МиБ.
+    Импорт возвращает число принятых записей и ошибки с номерами строк файла. Принятые строки сохранены.
+    При сбое сервиса импорт останавливается с HTTP 503. Проверьте ранее принятые строки перед повторной отправкой.
+servers:
+  - url: /
+security:
+  - bearerAuth: []
+paths:
+  /ping:
+    get:
+      summary: Проверить доступность Gateway
+      security: []
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string, example: ok}}}
+        default: { $ref: '#/components/responses/Error' }
+  /auth/register:
+    post:
+      summary: Создать пользователя и получить JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
+      responses:
+        '201':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Token' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/login:
+    post:
+      summary: Войти и получить JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Token' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/transactions:
+    get:
+      summary: Получить все свои транзакции
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      summary: Добавить транзакцию и проверить остаток бюджета
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionInput' }
+      responses:
+        '201':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transaction' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/transactions/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+    get:
+      summary: Получить транзакцию
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transaction' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      summary: Заменить транзакцию
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransactionInput' }
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transaction' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      summary: Удалить транзакцию
+      responses:
+        '204':
+          description: Ресурс удалён
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/transactions/export.csv:
+    get:
+      summary: Скачать свои транзакции в CSV
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            text/csv:
+              schema: {type: string}
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/transactions/import.csv:
+    post:
+      summary: Импортировать до 2000 строк CSV в порядке файла
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: {type: string}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/budgets:
+    get:
+      summary: Получить свои бюджеты
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BudgetList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      summary: Установить или обновить бюджет категории
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Budget' }
+      responses:
+        '201':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Budget' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/budgets/{category}:
+    parameters:
+      - {name: category, in: path, required: true, schema: { $ref: '#/components/schemas/Category' }}
+    get:
+      summary: Получить бюджет категории
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Budget' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      summary: Установить лимит для категории из пути
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BudgetUpdate' }
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Budget' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      summary: Удалить бюджет
+      responses:
+        '204':
+          description: Ресурс удалён
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/reports/summary:
+    parameters:
+      - {name: from, in: query, required: true, schema: {type: string, format: date}}
+      - {name: to, in: query, required: true, schema: {type: string, format: date}}
+    get:
+      summary: Получить отчёт за период включительно
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Summary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  responses:
+    Error:
+      description: Ошибка запроса или сервиса
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Лимит бюджета превышен или ресурс уже существует
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Требуется действительный JWT
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Amount: {type: integer, format: int64, minimum: 1, maximum: 99999999999999}
+    Category: {type: string, minLength: 1, maxLength: 100}
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email: {type: string, format: email}
+        password: {type: string, format: password, writeOnly: true}
+    Token:
+      type: object
+      required: [access_token]
+      properties:
+        access_token: {type: string}
+    TransactionInput:
+      type: object
+      required: [amount_cents, category, date]
+      properties:
+        amount_cents: { $ref: '#/components/schemas/Amount' }
+        category: { $ref: '#/components/schemas/Category' }
+        description: {type: string, maxLength: 1000}
+        date: {type: string, format: date}
+    Budget:
+      type: object
+      required: [category, limit_cents]
+      properties:
+        category: { $ref: '#/components/schemas/Category' }
+        limit_cents: { $ref: '#/components/schemas/Amount' }
+    BudgetUpdate:
+      type: object
+      required: [limit_cents]
+      properties:
+        category: { $ref: '#/components/schemas/Category' }
+        limit_cents: { $ref: '#/components/schemas/Amount' }
+    CategorySummary:
+      type: object
+      required: [category, spent_cents, limit_cents, budget_percent]
+      properties:
+        category: { $ref: '#/components/schemas/Category' }
+        spent_cents: {type: integer, format: int64}
+        limit_cents: {type: integer, format: int64}
+        budget_percent: {type: number, format: double}
+    Summary:
+      type: object
+      required: [total_cents, categories]
+      properties:
+        total_cents: {type: integer, format: int64}
+        categories: {type: array, items: { $ref: '#/components/schemas/CategorySummary' }}
+    RowError:
+      type: object
+      required: [row, message]
+      properties:
+        row: {type: integer}
+        message: {type: string}
+    ImportResult:
+      type: object
+      required: [imported, errors]
+      properties:
+        imported: {type: integer, minimum: 0}
+        errors: {type: array, items: { $ref: '#/components/schemas/RowError' }}
+    Problem:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { $ref: '#/components/schemas/Problem' }
+    Transaction:
+      allOf:
+        - { $ref: '#/components/schemas/TransactionInput' }
+        - type: object
+          required: [id]
+          properties:
+            id: {type: integer, format: int64, minimum: 1}
+    TransactionList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: { $ref: '#/components/schemas/Transaction' }}
+    BudgetList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: { $ref: '#/components/schemas/Budget' }}
