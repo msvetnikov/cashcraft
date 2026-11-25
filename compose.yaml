@@ -1,0 +1,101 @@
+name: cashcraft
+
+x-app: &app
+  image: cashcraft-app:local
+  pull_policy: never
+
+x-db-env: &db-env
+  DATABASE_URL: postgres://cashcraft:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/cashcraft?sslmode=disable
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: cashcraft
+      POSTGRES_USER: cashcraft
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cashcraft -d cashcraft"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--requirepass", "${REDIS_PASSWORD:-}"]
+  migrate:
+    <<: *app
+    build: .
+    command: ["/app/migrate"]
+    environment: *db-env
+    depends_on:
+      db:
+        condition: service_healthy
+  auth:
+    <<: *app
+    command: ["/app/auth"]
+    environment:
+      <<: *db-env
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      JWT_TTL: ${JWT_TTL:-1h}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  ledger:
+    <<: *app
+    command: ["/app/ledger"]
+    environment:
+      <<: *db-env
+      REDIS_ADDR: redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_DB: ${REDIS_DB:-0}
+      REDIS_REPORT_TTL: ${REDIS_REPORT_TTL:-30s}
+      REDIS_BUDGET_TTL: ${REDIS_BUDGET_TTL:-20s}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+  gateway:
+    <<: *app
+    command: ["/app/gateway"]
+    environment:
+      AUTH_ADDR: auth:50052
+      LEDGER_ADDR: ledger:50051
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:8080"
+    depends_on: [auth, ledger]
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: source
+    environment:
+      TEST_DATABASE_URL: postgres://cashcraft:${POSTGRES_PASSWORD}@db:5432/cashcraft?sslmode=disable
+      TEST_REDIS_ADDR: redis:6379
+      TEST_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      GOMAXPROCS: "2"
+    volumes:
+      - ./cover.out:/src/cover.out
+    command: ["go", "test", "-race", "-count=1", "-coverprofile=cover.out", "./..."]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+  https:
+    image: caddy:2-alpine
+    profiles: [public]
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    ports: ["80:80", "443:443"]
+    depends_on: [gateway]
+
+volumes:
+  pgdata:
+  certificates:
